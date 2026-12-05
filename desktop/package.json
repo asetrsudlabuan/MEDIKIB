@@ -1,7 +1,7 @@
 {
   "name": "medikib-desktop",
   "productName": "MEDIKIB",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "MEDIKIB untuk Windows & macOS - UPTD RSUD Muhammad Irsyad Djuwaeli Labuan",
   "author": "Syahrul Abidin A Yani",
   "main": "app/main.js",
@@ -75,6 +75,17 @@
     "dmg": {
       "title": "MEDIKIB",
       "artifactName": "MEDIKIB-mac-${arch}.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "asetrsudlabuan",
+        "repo": "MEDIKIB",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
   }
 }

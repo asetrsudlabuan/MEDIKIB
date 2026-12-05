@@ -1,7 +1,8 @@
 // MEDIKIB untuk Windows & macOS: jendela aplikasi sendiri yang membuka server MEDIKIB.
 // Alamat server diambil dari config.js di GitHub Pages (diperbarui otomatis oleh skrip tunnel),
 // jadi aplikasi tetap tersambung walaupun alamat trycloudflare berganti.
-const { app, BrowserWindow, shell, session, net, Menu, ipcMain, systemPreferences, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, shell, session, net, Menu, ipcMain, systemPreferences, Tray, nativeImage, dialog } = require('electron');
+const https = require('https');
 const IS_MAC = process.platform === 'darwin';
 const path = require('path');
 const fs = require('fs');
@@ -46,6 +47,7 @@ function createTray() {
   tray.setToolTip('MEDIKIB – notifikasi laporan aktif');
   const build = () => tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Buka MEDIKIB', click: showMain },
+    ...(updateReady ? [{ label: 'Pasang pembaruan ' + updateReady + ' (mulai ulang)', click: () => { quitting = true; try { require('electron-updater').autoUpdater.quitAndInstall(false, true); } catch (_) { app.quit(); } } }] : []),
     { type: 'separator' },
     { label: 'Nyalakan saat komputer hidup', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: item => { setAutoStart(item.checked); writeStore({ autoStart: item.checked }); } },
     { type: 'separator' },
@@ -218,6 +220,81 @@ async function reloadApp(hard) {
   hard ? main.webContents.reloadIgnoringCache() : main.webContents.reload();
 }
 
+
+// ===== Pembaruan aplikasi =====
+// Windows: unduh otomatis dari GitHub Releases (electron-updater), lalu tawarkan mulai ulang.
+// Mac: belum bisa memasang sendiri tanpa sertifikat Apple, jadi tawarkan halaman unduh.
+const RELEASES_LATEST = 'https://github.com/asetrsudlabuan/MEDIKIB/releases/latest';
+const DOWNLOAD_PAGE = 'https://asetrsudlabuan.github.io/MEDIKIB/unduh/';
+let updateReady = null;
+
+function newerThan(a, b) {
+  const pa = String(a).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
+  return false;
+}
+
+// Versi rilis terbaru dibaca dari alamat pengalihan GitHub (tanpa batas API).
+function latestTag() {
+  return new Promise(resolve => {
+    const req = https.get(RELEASES_LATEST, { headers: { 'User-Agent': 'MEDIKIB-Desktop' }, timeout: 15000 }, res => {
+      const m = String(res.headers.location || '').match(/\/tag\/([^/?#]+)/);
+      res.resume();
+      resolve(m ? decodeURIComponent(m[1]) : '');
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(''));
+  });
+}
+
+function askRestart(version) {
+  updateReady = version;
+  if (tray) tray.setToolTip('MEDIKIB – versi ' + version + ' siap dipasang');
+  const install = () => { quitting = true; try { require('electron-updater').autoUpdater.quitAndInstall(false, true); } catch (_) { app.quit(); } };
+  if (main && main.isVisible()) {
+    dialog.showMessageBox(main, {
+      type: 'info', buttons: ['Mulai ulang sekarang', 'Nanti'], defaultId: 0, cancelId: 1, noLink: true,
+      title: 'Pembaruan MEDIKIB', message: 'MEDIKIB versi ' + version + ' siap dipasang.',
+      detail: 'Aplikasi ditutup sebentar lalu terbuka kembali. Jika memilih "Nanti", pembaruan dipasang saat MEDIKIB ditutup.'
+    }).then(r => { if (r.response === 0) install(); }).catch(() => {});
+  } else if (tray && process.platform === 'win32') {
+    tray.displayBalloon({ iconType: 'info', title: 'Pembaruan MEDIKIB siap', content: 'Versi ' + version + ' sudah diunduh. Klik pesan ini untuk memasang.' });
+    tray.once('balloon-click', install);
+  }
+}
+
+let macAsked = '';
+async function checkMac() {
+  const tag = await latestTag();
+  if (!tag || !newerThan(tag, app.getVersion()) || macAsked === tag) return;
+  macAsked = tag;
+  const r = await dialog.showMessageBox(main && main.isVisible() ? main : undefined, {
+    type: 'info', buttons: ['Buka halaman unduh', 'Nanti'], defaultId: 0, cancelId: 1, noLink: true,
+    title: 'Pembaruan MEDIKIB', message: 'MEDIKIB versi ' + tag.replace(/^v/i, '') + ' tersedia.',
+    detail: 'Unduh file .dmg terbaru, lalu seret MEDIKIB ke folder Applications untuk menimpa versi lama.'
+  }).catch(() => ({ response: 1 }));
+  if (r.response === 0) shell.openExternal(DOWNLOAD_PAGE);
+}
+
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  if (process.platform === 'win32') {
+    let au;
+    try { au = require('electron-updater').autoUpdater; } catch (_) { return; }
+    au.autoDownload = true;
+    au.autoInstallOnAppQuit = true;
+    au.on('update-downloaded', info => askRestart(info && info.version || ''));
+    au.on('error', () => {});
+    const check = () => au.checkForUpdates().catch(() => {});
+    setTimeout(check, 20000);
+    setInterval(check, 6 * 3600 * 1000);
+  } else if (IS_MAC) {
+    setTimeout(checkMac, 20000);
+    setInterval(checkMac, 12 * 3600 * 1000);
+  }
+}
+
 ipcMain.on('medikib-focus', () => showMain());
 
 ipcMain.on('medikib-retry', async () => {
@@ -244,6 +321,7 @@ app.whenReady().then(async () => {
   // Pertama kali dipasang: aktifkan "nyalakan saat komputer hidup" (bisa dimatikan dari menu tray).
   if (readStore().autoStart === undefined) { setAutoStart(true); writeStore({ autoStart: true }); }
   createTray();
+  setupUpdates();
   startedAt = Date.now();
   if (!START_HIDDEN) createSplash();
   createMain();
