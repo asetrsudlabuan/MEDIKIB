@@ -1,5 +1,5 @@
-const CACHE_NAME = 'medikib-pwa-v11';
-const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/icon-maskable.svg'];
+const CACHE_NAME = 'medikib-pwa-v12';
+const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/icon-maskable.svg', './assets/maskable-512.png', './assets/apple-touch-icon.png', './assets/logo-banten.png', './favicon.ico'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
