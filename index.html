@@ -100,9 +100,23 @@
     @media(max-width:520px){.splash-status b{font-size:15px}.splash-status span{font-size:12px}.splash-foot{font-size:9px;letter-spacing:2px}.install-dock{top:max(12px,calc(env(safe-area-inset-top) + 9px));right:max(12px,calc(env(safe-area-inset-right) + 12px));min-height:40px;padding:0 13px;font-size:10px}.error-card{padding:23px 19px}}
     @media(orientation:landscape) and (max-height:520px){.stage{width:min(420px,70vw)}.splash-status{margin-top:10px}.splash-bar{margin-top:10px}.splash-foot{bottom:8px}}
     @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.pulse{display:none}}
+    /* Tombol aktifkan notifikasi (Web Push) — harus di halaman utama agar iPhone mau memberi izin */
+    .push-pill{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:60;display:flex;align-items:center;gap:10px;max-width:min(420px,calc(100vw - 32px));padding:10px 10px 10px 14px;border-radius:16px;color:#F6F1E7;font:500 13px/1.4 "Segoe UI",system-ui,-apple-system,sans-serif;border:1px solid rgba(255,255,255,.18);background:radial-gradient(120% 80% at 0% 0%,rgba(255,255,255,.14),transparent 55%),rgba(8,40,42,.72);-webkit-backdrop-filter:blur(16px) saturate(1.7);backdrop-filter:blur(16px) saturate(1.7);box-shadow:inset 1px 1px 0 rgba(255,255,255,.2),0 16px 40px rgba(0,0,0,.35)}
+    .push-pill[hidden]{display:none}
+    .push-pill svg{flex:none;width:20px;height:20px;color:#2dd4bf}
+    .push-pill span{flex:1}
+    .push-pill .push-on{flex:none;min-height:36px;padding:0 14px;border:0;border-radius:10px;background:#2dd4bf;color:#042f2a;font:700 13px inherit;cursor:pointer}
+    .push-pill .push-x{flex:none;width:32px;height:32px;border:0;border-radius:9px;background:transparent;color:rgba(246,241,231,.75);font-size:18px;cursor:pointer}
+    .push-pill button:focus-visible{outline:2px solid #99f6e4;outline-offset:2px}
   </style>
 </head>
 <body>
+  <div class="push-pill" id="pushPill" role="dialog" aria-live="polite" aria-label="Notifikasi laporan" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+    <span id="pushText">Terima notifikasi laporan baru walau MEDIKIB ditutup.</span>
+    <button type="button" class="push-on" id="pushOn">Aktifkan</button>
+    <button type="button" class="push-x" id="pushX" aria-label="Tutup">×</button>
+  </div>
   <main class="app-view" aria-label="MEDIKIB">
     <section class="frame-shell">
       <iframe id="appFrame" title="Login MEDIKIB" allow="camera; microphone; clipboard-read; clipboard-write; fullscreen; geolocation; downloads" referrerpolicy="strict-origin-when-cross-origin"></iframe>
@@ -269,6 +283,83 @@
         try { host = new URL(event.origin).hostname; } catch (_) {}
         if (!(event.origin === APP_ORIGIN || host === 'script.google.com' || host.endsWith('.googleusercontent.com')) || !event.data || event.data.type !== 'MEDIKIB_EMBED_READY') return;
         hideLoader();
+      });
+
+      // Notifikasi perangkat untuk laporan baru: halaman MEDIKIB di dalam bingkai meminta shell ini menampilkannya.
+      function notifyState() { return ('Notification' in window) ? Notification.permission : 'unsupported'; }
+      function tellFrame(msg) { try { frame.contentWindow.postMessage(msg, APP_ORIGIN || '*'); } catch (_) {} }
+      window.addEventListener('message', event => {
+        if (event.origin !== APP_ORIGIN || !event.data) return;
+        const d = event.data;
+        if (d.type === 'MEDIKIB_NOTIFY_QUERY') tellFrame({ type: 'MEDIKIB_NOTIFY_STATE', state: notifyState() });
+        if (d.type === 'MEDIKIB_NOTIFY_PERMISSION' && 'Notification' in window) {
+          Notification.requestPermission().then(state => tellFrame({ type: 'MEDIKIB_NOTIFY_STATE', state }));
+        }
+        if (d.type === 'MEDIKIB_NOTIFY' && notifyState() === 'granted') {
+          const options = { body: String(d.body || ''), tag: String(d.tag || ''), icon: './assets/icon-192.png', badge: './assets/icon-192.png' };
+          const title = String(d.title || 'MEDIKIB');
+          if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+            navigator.serviceWorker.ready.then(reg => reg.showNotification(title, options)).catch(() => { try { new Notification(title, options); } catch (_) {} });
+          } else {
+            try { new Notification(title, options); } catch (_) {}
+          }
+        }
+      });
+
+
+      // ===== Web Push: notifikasi laporan walau MEDIKIB ditutup (Chrome, Edge, Firefox, iPhone 16.4+ dari Layar Utama) =====
+      const pushPill = document.getElementById('pushPill');
+      const pushText = document.getElementById('pushText');
+      const pushOn = document.getElementById('pushOn');
+      const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+      let pushKey = '';
+      const PUSH_HIDE = 'medikib.pushPillHiddenUntil';
+      const pillHidden = () => { try { return Date.now() < Number(localStorage.getItem(PUSH_HIDE) || 0); } catch (_) { return false; } };
+      const hidePill = days => { pushPill.hidden = true; if (days) { try { localStorage.setItem(PUSH_HIDE, String(Date.now() + days * 864e5)); } catch (_) {} } };
+      function keyBytes(k) {
+        const b = atob(k.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((k.length + 3) % 4));
+        return Uint8Array.from(b, c => c.charCodeAt(0));
+      }
+      async function pushSubscribe() {
+        if (!pushSupported || !pushKey || Notification.permission !== 'granted') return;
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          let sub = await reg.pushManager.getSubscription();
+          const want = keyBytes(pushKey);
+          if (sub && sub.options && sub.options.applicationServerKey) {
+            const have = new Uint8Array(sub.options.applicationServerKey);
+            if (have.length !== want.length || have.some((v, i) => v !== want[i])) { await sub.unsubscribe(); sub = null; }
+          }
+          if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+          tellFrame({ type: 'MEDIKIB_PUSH_SUB', sub: sub.toJSON() });
+          hidePill(0);
+        } catch (_) {}
+      }
+      function offerPush() {
+        if (pillHidden()) return;
+        if (isAppleMobile && !isStandalone) {
+          pushText.textContent = 'Agar notifikasi laporan masuk di iPhone: Bagikan › Tambah ke Layar Utama, lalu buka MEDIKIB dari ikon itu.';
+          pushOn.hidden = true;
+          pushPill.hidden = false;
+          return;
+        }
+        if (!pushSupported || Notification.permission === 'denied') return;
+        if (Notification.permission === 'granted') { pushSubscribe(); return; }
+        pushOn.hidden = false;
+        pushPill.hidden = false;
+      }
+      pushOn.addEventListener('click', () => {
+        // Izin diminta langsung dari ketukan di halaman utama (syarat Safari iPhone).
+        Notification.requestPermission().then(state => {
+          tellFrame({ type: 'MEDIKIB_NOTIFY_STATE', state });
+          if (state === 'granted') pushSubscribe(); else hidePill(state === 'denied' ? 30 : 3);
+        });
+      });
+      document.getElementById('pushX').addEventListener('click', () => hidePill(7));
+      window.addEventListener('message', event => {
+        if (event.origin !== APP_ORIGIN || !event.data) return;
+        if (event.data.type === 'MEDIKIB_PUSH_OFFER' && event.data.key) { pushKey = String(event.data.key); offerPush(); }
+        if (event.data.type === 'MEDIKIB_NOTIFY_PERMISSION') setTimeout(pushSubscribe, 1500);
       });
 
       function showInstallHelp() {
