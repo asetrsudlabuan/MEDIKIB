@@ -24,7 +24,10 @@ jobs:
         include:
           - os: windows-latest
             script: dist
-            files: desktop/dist/MEDIKIB-Setup.exe
+            files: |
+              desktop/dist/MEDIKIB-Setup.exe
+              desktop/dist/MEDIKIB-Setup.exe.blockmap
+              desktop/dist/latest.yml
           - os: macos-latest
             script: dist:mac
             files: |
