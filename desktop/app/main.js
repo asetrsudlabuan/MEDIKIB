@@ -1,7 +1,7 @@
 // MEDIKIB untuk Windows & macOS: jendela aplikasi sendiri yang membuka server MEDIKIB.
 // Alamat server diambil dari config.js di GitHub Pages (diperbarui otomatis oleh skrip tunnel),
 // jadi aplikasi tetap tersambung walaupun alamat trycloudflare berganti.
-const { app, BrowserWindow, shell, session, net, Menu, ipcMain, systemPreferences } = require('electron');
+const { app, BrowserWindow, shell, session, net, Menu, ipcMain, systemPreferences, Tray, nativeImage } = require('electron');
 const IS_MAC = process.platform === 'darwin';
 const path = require('path');
 const fs = require('fs');
@@ -17,12 +17,44 @@ let appOrigin = '';
 let startedAt = 0;
 let shown = false;
 let loadTimer = null;
+let tray = null;
+let quitting = false;
+// Dibuka otomatis saat komputer menyala: langsung ke tray tanpa splash/jendela.
+const START_HIDDEN = process.argv.includes('--hidden') || (IS_MAC && app.getLoginItemSettings().wasOpenedAsHidden);
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
-app.on('second-instance', () => {
-  const w = main && main.isVisible() ? main : splash;
-  if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
-});
+app.on('second-instance', () => showMain());
+app.on('before-quit', () => { quitting = true; });
+
+function showMain() {
+  if (!shown && splash && !splash.isDestroyed()) { splash.show(); splash.focus(); return; }
+  if (!main) return;
+  if (main.isMinimized()) main.restore();
+  main.show();
+  main.focus();
+}
+
+function setAutoStart(on) {
+  app.setLoginItemSettings({ openAtLogin: !!on, openAsHidden: true, args: ['--hidden'] });
+}
+
+// Ikon di tray (dekat jam / menu bar Mac): MEDIKIB tetap berjalan agar notifikasi laporan tetap masuk.
+function createTray() {
+  let img = nativeImage.createFromPath(ICON);
+  if (IS_MAC) img = img.resize({ width: 18, height: 18 });
+  tray = new Tray(img);
+  tray.setToolTip('MEDIKIB – notifikasi laporan aktif');
+  const build = () => tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Buka MEDIKIB', click: showMain },
+    { type: 'separator' },
+    { label: 'Nyalakan saat komputer hidup', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: item => { setAutoStart(item.checked); writeStore({ autoStart: item.checked }); } },
+    { type: 'separator' },
+    { label: 'Keluar dari MEDIKIB', click: () => { quitting = true; app.quit(); } }
+  ]));
+  build();
+  tray.on('click', showMain);
+  tray.on('right-click', build);
+}
 
 const store = path.join(app.getPath('userData'), 'medikib.json');
 function readStore() { try { return JSON.parse(fs.readFileSync(store, 'utf8')); } catch (_) { return {}; } }
@@ -61,16 +93,16 @@ function createSplash() {
   });
   splash.loadFile(path.join(__dirname, 'splash.html'));
   splash.once('ready-to-show', () => splash.show());
-  splash.on('closed', () => { splash = null; if (!shown) app.quit(); });
+  splash.on('closed', () => { splash = null; if (!shown && !quitting) { quitting = true; app.quit(); } });
 }
 
 function fail(message) {
   clearTimeout(loadTimer);
-  if (!shown) { splashCall('MedikibSplash.gagal(' + JSON.stringify(message) + ')'); return; }
+  if (!shown && splash && !splash.isDestroyed()) { splashCall('MedikibSplash.gagal(' + JSON.stringify(message) + ')'); return; }
   // Server terputus setelah aplikasi terbuka: tampilkan splash di jendela utama dengan tombol Coba lagi.
   main.loadFile(path.join(__dirname, 'splash.html')).then(() => {
     main.webContents.executeJavaScript('MedikibSplash.gagal(' + JSON.stringify(message) + ')').catch(() => {});
-  });
+  }).catch(() => {});
 }
 
 function revealMain() {
@@ -79,6 +111,7 @@ function revealMain() {
   setTimeout(() => {
     if (shown) return;
     shown = true;
+    if (START_HIDDEN) return; // dibuka otomatis: tetap di tray sampai ikon diklik
     splashCall('MedikibSplash.selesai()');
     const b = readStore().bounds;
     if (b && b.maximized) main.maximize();
@@ -93,7 +126,7 @@ function createMain() {
     width: b.width || 1440, height: b.height || 900, x: b.x, y: b.y,
     minWidth: 380, minHeight: 560, show: false, title: 'MEDIKIB',
     backgroundColor: '#06171B', icon: ICON, autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload-splash.js'), contextIsolation: true, sandbox: true, spellcheck: false, plugins: true }
+    webPreferences: { preload: path.join(__dirname, 'preload-splash.js'), contextIsolation: true, sandbox: true, spellcheck: false, plugins: true, backgroundThrottling: false }
   });
   // Windows: tanpa menu. Mac: menu standar supaya Cmd+C / Cmd+V / Cmd+Q tetap jalan.
   Menu.setApplicationMenu(IS_MAC ? Menu.buildFromTemplate([
@@ -107,8 +140,21 @@ function createMain() {
   ]) : null);
 
   const saveBounds = () => { if (main && !main.isDestroyed()) writeStore({ bounds: Object.assign(main.getNormalBounds(), { maximized: main.isMaximized() }) }); };
-  main.on('resize', saveBounds); main.on('move', saveBounds); main.on('close', saveBounds);
-  main.on('closed', () => { main = null; app.quit(); });
+  main.on('resize', saveBounds); main.on('move', saveBounds);
+  // Tombol ✕ menyembunyikan ke tray, bukan menutup: notifikasi laporan tetap masuk.
+  main.on('close', e => {
+    saveBounds();
+    if (quitting) return;
+    e.preventDefault();
+    main.hide();
+    if (IS_MAC && app.dock) app.dock.hide();
+    if (!readStore().trayTipShown && tray && process.platform === 'win32') {
+      tray.displayBalloon({ iconType: 'info', title: 'MEDIKIB tetap berjalan', content: 'Notifikasi laporan tetap masuk. Untuk menutup sepenuhnya: klik kanan ikon MEDIKIB di dekat jam › Keluar.' });
+      writeStore({ trayTipShown: true });
+    }
+  });
+  main.on('show', () => { if (IS_MAC && app.dock) app.dock.show(); });
+  main.on('closed', () => { main = null; });
   main.on('page-title-updated', e => { e.preventDefault(); main.setTitle('MEDIKIB'); });
 
   const wc = main.webContents;
@@ -172,9 +218,10 @@ async function reloadApp(hard) {
   hard ? main.webContents.reloadIgnoringCache() : main.webContents.reload();
 }
 
+ipcMain.on('medikib-focus', () => showMain());
+
 ipcMain.on('medikib-retry', async () => {
   startedAt = Date.now();
-  if (shown && main) { main.loadFile(path.join(__dirname, 'splash.html')).then(() => main.webContents.executeJavaScript('MedikibSplash.mulai()').catch(() => {})); }
   await openServer();
 });
 
@@ -194,11 +241,14 @@ app.whenReady().then(async () => {
   });
   session.defaultSession.setPermissionCheckHandler((_wc, perm, origin) => allowed.has(perm) && (origin === appOrigin || !appOrigin));
 
+  // Pertama kali dipasang: aktifkan "nyalakan saat komputer hidup" (bisa dimatikan dari menu tray).
+  if (readStore().autoStart === undefined) { setAutoStart(true); writeStore({ autoStart: true }); }
+  createTray();
   startedAt = Date.now();
-  createSplash();
+  if (!START_HIDDEN) createSplash();
   createMain();
   await openServer();
 });
 
-app.on('window-all-closed', () => app.quit());
-app.on('activate', () => { if (main && !main.isVisible() && shown) main.show(); });
+app.on('window-all-closed', () => { /* tetap berjalan di tray */ });
+app.on('activate', () => showMain());

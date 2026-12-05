@@ -1,7 +1,7 @@
 {
   "name": "medikib-desktop",
   "productName": "MEDIKIB",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "MEDIKIB untuk Windows & macOS - UPTD RSUD Muhammad Irsyad Djuwaeli Labuan",
   "author": "Syahrul Abidin A Yani",
   "main": "app/main.js",
