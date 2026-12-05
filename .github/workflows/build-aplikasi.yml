@@ -39,7 +39,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Siapkan Mac (cegah hdiutil sibuk)
+      - name: Siapkan Mac (Spotlight & XProtect tidak mengunci berkas)
         if: runner.os == 'macOS'
         run: |
           sudo mdutil -a -i off || true
@@ -48,6 +48,26 @@ jobs:
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # DMG dibuat langsung dengan hdiutil create (tanpa memasang/melepas image), dicoba ulang bila sibuk.
+      - name: Buat DMG Mac
+        if: runner.os == 'macOS'
+        run: |
+          set -e
+          for dir in dist/mac*/; do
+            app="$(ls -d "$dir"*.app | head -1)"
+            case "$dir" in *arm64*) arch=arm64 ;; *) arch=x64 ;; esac
+            stage="$RUNNER_TEMP/dmg-$arch"
+            rm -rf "$stage" && mkdir -p "$stage"
+            cp -R "$app" "$stage/"
+            ln -s /Applications "$stage/Applications"
+            ok=0
+            for i in 1 2 3 4 5; do
+              if hdiutil create -volname MEDIKIB -srcfolder "$stage" -ov -format UDZO "dist/MEDIKIB-mac-$arch.dmg"; then ok=1; break; fi
+              echo "hdiutil sibuk, coba lagi ($i)…"; sleep 10
+            done
+            [ "$ok" = 1 ]
+          done
+          ls -la dist/*.dmg
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
