@@ -1,0 +1,80 @@
+{
+  "name": "medikib-desktop",
+  "productName": "MEDIKIB",
+  "version": "1.0.0",
+  "description": "MEDIKIB untuk Windows & macOS - UPTD RSUD Muhammad Irsyad Djuwaeli Labuan",
+  "author": "Syahrul Abidin A Yani",
+  "main": "app/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg --x64 --arm64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "id.rsudlabuan.medikib",
+    "productName": "MEDIKIB",
+    "copyright": "© 2026 MEDIKIB · Syahrul Abidin A Yani",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "app/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "MEDIKIB-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "MEDIKIB",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "uninstallDisplayName": "MEDIKIB",
+      "runAfterFinish": true
+    },
+    "afterPack": "build/after-pack.js",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.business",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "MEDIKIB-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSCameraUsageDescription": "MEDIKIB memakai kamera untuk memindai QR label aset."
+      }
+    },
+    "dmg": {
+      "title": "MEDIKIB",
+      "artifactName": "MEDIKIB-mac-${arch}.${ext}"
+    }
+  }
+}
