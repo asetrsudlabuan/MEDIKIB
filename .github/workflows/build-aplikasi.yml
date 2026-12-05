@@ -1,0 +1,51 @@
+# Membuat aplikasi MEDIKIB untuk Windows (.exe) dan Mac (.dmg) di server GitHub,
+# lalu menaruhnya di Releases. Jalan otomatis saat tag versi (mis. v1.0.1) dibuat,
+# atau manual lewat tab Actions › Build aplikasi MEDIKIB › Run workflow.
+name: Build aplikasi MEDIKIB
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag release tujuan (mis. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: dist
+            files: desktop/dist/MEDIKIB-Setup.exe
+          - os: macos-latest
+            script: dist:mac
+            files: |
+              desktop/dist/MEDIKIB-mac-arm64.dmg
+              desktop/dist/MEDIKIB-mac-x64.dmg
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npm run ${{ matrix.script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: MEDIKIB ${{ github.event.inputs.tag || github.ref_name }}
+          files: ${{ matrix.files }}
+          fail_on_unmatched_files: true
