@@ -140,9 +140,9 @@
         <div class="splash-foot">INVENTARIS · ELEKTROMEDIS · KIR</div>
       </section>
 
-      <button class="install-dock" id="installButton" type="button" aria-label="Pasang aplikasi MEDIKIB" hidden>
+      <button class="install-dock" id="installButton" type="button" aria-label="Unduh aplikasi MEDIKIB" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 16.5V20h14v-3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Pasang MEDIKIB</span>
+        <span>Unduh aplikasi</span>
       </button>
 
       <section class="frame-error" id="frameError" hidden aria-live="assertive">
@@ -293,15 +293,8 @@
         installPrompt = null;
         installButton.hidden = true;
       });
-      installButton.addEventListener('click', async () => {
-        if (installPrompt) {
-          installPrompt.prompt();
-          await installPrompt.userChoice;
-          installPrompt = null;
-          return;
-        }
-        showInstallHelp();
-      });
+      // Tombol mengarah ke halaman unduhan aplikasi (Windows, Mac, Android, iPhone).
+      installButton.addEventListener('click', () => { location.href = './unduh/'; });
       document.getElementById('retryFrame').addEventListener('click', () => openLogin(true));
       function closeHelp() {
         if (installHelp.close && installHelp.open) installHelp.close();

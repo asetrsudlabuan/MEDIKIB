@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medikib-pwa-v14';
+const CACHE_NAME = 'medikib-pwa-v15';
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/icon-maskable.svg', './assets/maskable-512.png', './assets/apple-touch-icon.png', './assets/logo-banten.png', './favicon.ico'];
 
 self.addEventListener('install', event => {
